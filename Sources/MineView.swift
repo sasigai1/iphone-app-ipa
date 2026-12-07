@@ -45,7 +45,7 @@ struct MineView: View {
                 }
                 Section {
                     VStack(spacing: 6) {
-                        Text("拾卷 · 1.0.1").font(.footnote.bold())
+                        Text("拾卷 · 2.0").font(.footnote.bold())
                         Text("内容来自你自行导入的书源，请支持正版。").font(.caption2).foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -92,9 +92,9 @@ struct MineView: View {
 
     private func row(_ icon: String, _ color: Color, _ title: String, _ detail: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
+            Image(systemName: icon).font(.system(size: 14, weight: .medium)).foregroundColor(.brand)
                 .frame(width: 28, height: 28)
-                .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(Color.hairline, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             Text(title).foregroundColor(.primary)
             Spacer()
             Text(detail).font(.subheadline).foregroundColor(.secondary)
@@ -107,13 +107,13 @@ struct MineView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("今日阅读").font(.subheadline).foregroundColor(.white.opacity(0.85))
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(store.todaySeconds / 60)").font(.system(size: 44, weight: .bold, design: .rounded)).foregroundColor(.white)
+                        Text("\(store.todaySeconds / 60)").font(.system(size: 46, weight: .bold, design: .serif)).foregroundColor(.white)
                         Text("分钟").font(.subheadline).foregroundColor(.white.opacity(0.85))
                     }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Image(systemName: "flame.fill").font(.title2).foregroundColor(.yellow)
+                    Image(systemName: "flame.fill").font(.title2).foregroundColor(.white)
                     Text("连续 \(store.streakDays) 天").font(.caption.bold()).foregroundColor(.white)
                 }
             }
@@ -127,7 +127,7 @@ struct MineView: View {
         }
         .padding(20)
         .background(LinearGradient.brand, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: Color.brand.opacity(0.3), radius: 12, y: 6)
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
     }
 
     private func mini(_ v: String, _ l: String) -> some View {
@@ -145,7 +145,7 @@ struct MineView: View {
             Chart {
                 ForEach(Array(data.enumerated()), id: \.offset) { _, d in
                     BarMark(x: .value("日", d.0), y: .value("分钟", d.1))
-                        .foregroundStyle(LinearGradient.brand)
+                        .foregroundStyle(Color.brand)
                         .cornerRadius(5)
                 }
             }

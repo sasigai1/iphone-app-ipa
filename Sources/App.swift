@@ -1,8 +1,29 @@
 import SwiftUI
+import UIKit
 
 @main
 struct ShijuanApp: App {
     @StateObject private var store = Store.shared
+
+    init() {
+        // Monochrome, editorial look: serif large titles, ink-colored bars.
+        let serif = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .largeTitle).withDesign(.serif)?.withSymbolicTraits(.traitBold)
+        let serifInline = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .headline).withDesign(.serif)?.withSymbolicTraits(.traitBold)
+        let nav = UINavigationBarAppearance()
+        nav.configureWithDefaultBackground()
+        nav.shadowColor = .clear
+        if let d = serif { nav.largeTitleTextAttributes = [.font: UIFont(descriptor: d, size: 34), .foregroundColor: UIColor.label] }
+        if let d = serifInline { nav.titleTextAttributes = [.font: UIFont(descriptor: d, size: 17), .foregroundColor: UIColor.label] }
+        UINavigationBar.appearance().standardAppearance = nav
+        UINavigationBar.appearance().compactAppearance = nav
+        let edge = UINavigationBarAppearance()
+        edge.configureWithTransparentBackground()
+        edge.largeTitleTextAttributes = nav.largeTitleTextAttributes
+        edge.titleTextAttributes = nav.titleTextAttributes
+        UINavigationBar.appearance().scrollEdgeAppearance = edge
+        UITabBar.appearance().unselectedItemTintColor = UIColor.tertiaryLabel
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

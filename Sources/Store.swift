@@ -56,7 +56,7 @@ enum BookCache {
 final class Store: ObservableObject {
     static let shared = Store()
 
-    @Published var sources: [BookSource] = [] { didSet { persist(sources, "sources.json") } }
+    @Published var sources: [BookSource] = [] { didSet { reindex(); persist(sources, "sources.json") } }
     @Published var books: [Book] = [] { didSet { persist(books, "books.json") } }
     @Published var replaceRules: [ReplaceRule] = [] { didSet { persist(replaceRules, "replace.json") } }
     @Published var bookmarks: [Bookmark] = [] { didSet { persist(bookmarks, "bookmarks.json") } }
@@ -76,6 +76,7 @@ final class Store: ObservableObject {
         stats = load("stats.json") ?? [:]
         searchHistory = load("history.json") ?? []
         loading = false
+        reindex()
     }
 
     static let defaultReplaceRules: [ReplaceRule] = [
@@ -88,19 +89,67 @@ final class Store: ObservableObject {
         return try? JSONDecoder().decode(T.self, from: d)
     }
 
+    private var pendingWrites: [String: DispatchWorkItem] = [:]
+    private static let ioQueue = DispatchQueue(label: "shijuan.store.io", qos: .utility)
+
+    /// Debounced, off-main persistence: encoding + writing happen on a background queue.
     private func persist<T: Encodable>(_ v: T, _ name: String) {
         if loading { return }
         let url = docs.appendingPathComponent(name)
-        if let d = try? JSONEncoder().encode(v) {
-            DispatchQueue.global(qos: .utility).async { try? d.write(to: url, options: .atomic) }
+        pendingWrites[name]?.cancel()
+        let item = DispatchWorkItem {
+            if let d = try? JSONEncoder().encode(v) { try? d.write(to: url, options: .atomic) }
         }
+        pendingWrites[name] = item
+        Store.ioQueue.asyncAfter(deadline: .now() + 0.6, execute: item)
+    }
+
+    // MARK: derived source indexes (recomputed once per change, never inside view bodies)
+
+    private(set) var enabledSources: [BookSource] = []
+    private(set) var searchSources: [BookSource] = []
+    private(set) var exploreSources: [BookSource] = []
+    private(set) var sourceGroups: [String] = []
+    private var sourceIndex: [String: Int] = [:]
+
+    private func reindex() {
+        var en: [BookSource] = [], se: [BookSource] = [], ex: [BookSource] = []
+        var groups = Set<String>()
+        var idx: [String: Int] = [:]
+        idx.reserveCapacity(sources.count)
+        for (i, s) in sources.enumerated() {
+            if idx[s.bookSourceUrl] == nil { idx[s.bookSourceUrl] = i }
+            for g in s.groupList { groups.insert(g) }
+            guard s.enabled else { continue }
+            if s.isTextSource { en.append(s); if s.hasSearch { se.append(s) } }
+            if s.enabledExplore && s.hasExplore { ex.append(s) }
+        }
+        enabledSources = en
+        searchSources = se.sorted { ($0.weight ?? 0) > ($1.weight ?? 0) }
+        exploreSources = ex
+        sourceGroups = groups.sorted()
+        sourceIndex = idx
+    }
+
+    /// Apply many check results in one publish.
+    func applyCheckResults(_ results: [String: (Bool, Int)]) {
+        guard !results.isEmpty else { return }
+        var list = sources
+        for (k, v) in results {
+            if let i = sourceIndex[k], i < list.count, list[i].bookSourceUrl == k {
+                list[i].checkStatus = v.0 ? 1 : 2
+                list[i].checkMillis = v.1
+            }
+        }
+        sources = list
     }
 
     // MARK: sources
 
-    var enabledSources: [BookSource] { sources.filter { $0.enabled && $0.isTextSource } }
-    func source(for url: String) -> BookSource? { sources.first { $0.bookSourceUrl == url } }
-    var sourceGroups: [String] { Array(Set(sources.flatMap { $0.groupList })).sorted() }
+    func source(for url: String) -> BookSource? {
+        if let i = sourceIndex[url], i < sources.count, sources[i].bookSourceUrl == url { return sources[i] }
+        return sources.first { $0.bookSourceUrl == url }
+    }
 
     @discardableResult
     nonisolated static func parseSources(_ text: String) -> [BookSource] {

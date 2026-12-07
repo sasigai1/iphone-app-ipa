@@ -73,10 +73,10 @@ struct SourceManagerView: View {
                     SourceRow(source: s)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { store.sources.removeAll { $0.id == s.id } } label: { Label("删除", systemImage: "trash") }
-                            Button { editing = s } label: { Label("编辑", systemImage: "pencil") }.tint(.blue)
+                            Button { editing = s } label: { Label("编辑", systemImage: "pencil") }.tint(.gray)
                         }
                         .swipeActions(edge: .leading) {
-                            Button { debugSource = s } label: { Label("调试", systemImage: "ladybug") }.tint(.orange)
+                            Button { debugSource = s } label: { Label("调试", systemImage: "ladybug") }.tint(.black)
                         }
                         .contextMenu {
                             Button { editing = s } label: { Label("编辑", systemImage: "pencil") }
@@ -152,8 +152,8 @@ struct SourceManagerView: View {
         Button { group = v } label: {
             Text(t).font(.caption.weight(group == v ? .bold : .regular))
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(group == v ? AnyShapeStyle(LinearGradient.brand) : AnyShapeStyle(Color.cardBG), in: Capsule())
-                .foregroundColor(group == v ? .white : .primary)
+                .background(group == v ? Color.brand : Color.cardBG, in: Capsule())
+                .foregroundColor(group == v ? .onBrand : .primary)
         }
         .buttonStyle(.plain)
     }
@@ -231,13 +231,15 @@ struct SourceManagerView: View {
                     group.addTask { await SourceManagerView.check(s, keyword) }
                     idx += 1
                 }
+                var buffer: [String: (Bool, Int)] = [:]
+                var lastFlush = Date()
                 while let r = await group.next() {
                     let (id, ok, ms) = r
                     if Task.isCancelled { group.cancelAll(); break }
                     checkDone += 1
-                    if let i = store.sources.firstIndex(where: { $0.id == id }) {
-                        store.sources[i].checkStatus = ok ? 1 : 2
-                        store.sources[i].checkMillis = ms
+                    buffer[id] = (ok, ms)
+                    if buffer.count >= 40 || Date().timeIntervalSince(lastFlush) > 1.0 {
+                        store.applyCheckResults(buffer); buffer = [:]; lastFlush = Date()
                     }
                     if idx < targets.count {
                         let s = targets[idx]
@@ -245,6 +247,7 @@ struct SourceManagerView: View {
                         idx += 1
                     }
                 }
+                store.applyCheckResults(buffer)
             }
             checking = false
             let bad = store.sources.filter { $0.checkStatus == 2 }.count
@@ -268,7 +271,7 @@ struct SourceRow: View {
                 HStack(spacing: 6) {
                     Text(source.bookSourceName).font(.subheadline.weight(.medium)).lineLimit(1)
                     if source.checkStatus == 1 {
-                        Text("\(source.checkMillis ?? 0)ms").font(.caption2.monospacedDigit()).foregroundColor(.green)
+                        Text("\(source.checkMillis ?? 0)ms").font(.caption2.monospacedDigit()).foregroundColor(.secondary)
                     } else if source.checkStatus == 2 {
                         Text("失效").font(.caption2.bold()).foregroundColor(.red)
                     }
@@ -276,8 +279,8 @@ struct SourceRow: View {
                 Text([source.bookSourceGroup ?? "", source.bookSourceUrl].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption2).foregroundColor(.secondary).lineLimit(1)
                 HStack(spacing: 4) {
-                    if source.hasSearch { TagChip(text: "搜索", color: .blue) }
-                    if source.hasExplore { TagChip(text: "发现", color: .purple) }
+                    if source.hasSearch { TagChip(text: "搜索", color: .primary) }
+                    if source.hasExplore { TagChip(text: "发现", color: .secondary) }
                     if !source.isTextSource { TagChip(text: "非文字", color: .gray) }
                 }
             }

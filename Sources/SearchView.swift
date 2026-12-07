@@ -142,7 +142,7 @@ struct SearchView: View {
 
     @ViewBuilder
     private var idleSection: some View {
-        if store.enabledSources.filter({ $0.hasSearch }).isEmpty {
+        if store.searchSources.isEmpty {
             Section {
                 VStack(spacing: 12) {
                     EmptyStateView(icon: "square.stack.3d.up.slash", title: "还没有可用书源", message: "在「我的 → 书源管理」里导入阅读 3.0 格式的书源后即可搜索。")
@@ -176,7 +176,7 @@ struct SearchView: View {
                 }
             }
             Section("书源") {
-                Label("\(store.enabledSources.filter { $0.hasSearch }.count) 个书源可用于搜索", systemImage: "checkmark.seal")
+                Label("\(store.searchSources.count) 个书源可用于搜索", systemImage: "checkmark.seal")
                     .foregroundColor(.secondary)
             }
         }
@@ -185,9 +185,8 @@ struct SearchView: View {
     private func run(_ k: String) {
         guard !k.trimmed.isEmpty else { return }
         store.addHistory(k)
-        var sources = store.enabledSources.filter { $0.hasSearch }
+        var sources = store.searchSources
         if !group.isEmpty { sources = sources.filter { $0.groupList.contains(group) } }
-        sources.sort { ($0.weight ?? 0) > ($1.weight ?? 0) }
         model.start(k, sources: sources, precise: precise)
     }
 }

@@ -30,9 +30,9 @@ struct BookDetailView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     actionRow
                     if let e = error {
-                        Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundColor(.orange)
+                        Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundColor(.primary)
                             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                            .background(Color.hairline, in: RoundedRectangle(cornerRadius: 12))
                     }
                     introCard
                     tocCard
@@ -41,7 +41,7 @@ struct BookDetailView: View {
                 .padding(18)
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color.pageBG)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -68,7 +68,7 @@ struct BookDetailView: View {
                     if let img = cover {
                         Image(uiImage: img).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).blur(radius: 26).opacity(0.75)
                     }
-                    LinearGradient(colors: [.clear, Color(uiColor: .systemGroupedBackground)], startPoint: .center, endPoint: .bottom)
+                    LinearGradient(colors: [.clear, Color.pageBG], startPoint: .center, endPoint: .bottom)
                 }
             }
             .frame(height: 300)
@@ -277,7 +277,7 @@ struct ChapterListView: View {
                             .foregroundColor(c.index == book.durChapterIndex ? .brand : .primary)
                         Spacer()
                         if BookCache.hasContent(book.id, c.index) {
-                            Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundColor(.green.opacity(0.7))
+                            Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundColor(.secondary)
                         }
                     }
                 }

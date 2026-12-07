@@ -57,7 +57,7 @@ struct BookshelfView: View {
                                 }
                             }
                             HStack {
-                                Text(group.isEmpty ? "全部书籍" : group).font(.title3.bold())
+                                Text(group.isEmpty ? "全部书籍" : group).font(.system(.title3, design: .serif).weight(.bold))
                                 Text("\(shelf.count)").font(.subheadline).foregroundColor(.secondary)
                                 Spacer()
                             }
@@ -69,7 +69,7 @@ struct BookshelfView: View {
                     .refreshable { await checkUpdates() }
                 }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color.pageBG)
             .navigationTitle("书架")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) { menu }
@@ -123,8 +123,8 @@ struct BookshelfView: View {
         Button(action: { withAnimation(.easeInOut(duration: 0.2)) { action() } }) {
             Text(t).font(.subheadline.weight(selected ? .semibold : .regular))
                 .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(selected ? AnyShapeStyle(LinearGradient.brand) : AnyShapeStyle(Color.cardBG), in: Capsule())
-                .foregroundColor(selected ? .white : .primary)
+                .background(selected ? Color.brand : Color.cardBG, in: Capsule())
+                .foregroundColor(selected ? .onBrand : .primary)
         }
         .buttonStyle(.plain)
     }
@@ -263,7 +263,7 @@ struct ShelfGridItem: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if book.pinned {
-                        Image(systemName: "pin.fill").font(.caption2).foregroundColor(.white)
+                        Image(systemName: "pin.fill").font(.caption2).foregroundColor(.onBrand)
                             .padding(4).background(Color.brand, in: Circle()).offset(x: -4, y: -4)
                     }
                 }
@@ -343,7 +343,7 @@ struct ContinueCard: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(color: Color.brand.opacity(0.35), radius: 14, x: 0, y: 8)
+            .shadow(color: .black.opacity(0.18), radius: 12, x: 0, y: 6)
         }
         .buttonStyle(.plain)
         .task(id: book.coverUrl) {

@@ -65,6 +65,6 @@ jobs:
       - name: Publish release with ipa
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: shijuan-v1.0.1-${{ github.run_number }}
+          tag_name: shijuan-v2.0-${{ github.run_number }}
           name: 拾卷 小说阅读 IPA
           files: Shijuan.ipa

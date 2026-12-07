@@ -43,7 +43,7 @@ struct ReaderView: View {
             }
             if let e = model.errorText {
                 VStack(spacing: 14) {
-                    Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundColor(.orange)
+                    Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundColor(.secondary)
                     Text(e).font(.subheadline).multilineTextAlignment(.center)
                     HStack {
                         Button("重试") { Task { await model.loadToc(refresh: true) } }.buttonStyle(.borderedProminent)
@@ -96,7 +96,7 @@ struct ReaderView: View {
                 Button { sheet = .tts } label: {
                     Image(systemName: model.speakPaused ? "pause.circle.fill" : "waveform.circle.fill")
                         .font(.system(size: 40))
-                        .foregroundStyle(Color.white, Color.brand)
+                        .foregroundStyle(Color.white, Color.black)
                         .shadow(radius: 6)
                 }
                 .padding(.trailing, 20).padding(.bottom, 50)
@@ -299,7 +299,7 @@ struct TocSheet: View {
                                 .foregroundColor(c.index == model.current.chapter ? .brand : .primary)
                             Spacer()
                             if c.index == model.current.chapter { Image(systemName: "book.fill").font(.caption).foregroundColor(.brand) }
-                            else if BookCache.hasContent(model.book.id, c.index) { Circle().fill(Color.green.opacity(0.6)).frame(width: 6, height: 6) }
+                            else if BookCache.hasContent(model.book.id, c.index) { Circle().fill(Color.primary.opacity(0.45)).frame(width: 6, height: 6) }
                         }
                     }
                     .id(c.index)
@@ -396,8 +396,8 @@ struct StyleSheet: View {
                                     Text(f.name)
                                         .font(Font(ReaderFont.uiFont(f.id, size: 15)))
                                         .padding(.horizontal, 14).padding(.vertical, 8)
-                                        .background(model.config.font == f.id ? AnyShapeStyle(LinearGradient.brand) : AnyShapeStyle(Color.gray.opacity(0.15)), in: Capsule())
-                                        .foregroundColor(model.config.font == f.id ? .white : .primary)
+                                        .background(model.config.font == f.id ? Color.brand : Color.gray.opacity(0.15), in: Capsule())
+                                        .foregroundColor(model.config.font == f.id ? .onBrand : .primary)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -461,7 +461,7 @@ struct TTSSheet: View {
                 } label: {
                     Image(systemName: (!model.speaking || model.speakPaused) ? "play.circle.fill" : "pause.circle.fill")
                         .font(.system(size: 64))
-                        .foregroundStyle(LinearGradient.brand)
+                        .foregroundColor(.brand)
                 }
                 Button { model.jump(toChapter: model.current.chapter + 1); if model.speaking { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { model.restartSpeaking() } } } label: { Image(systemName: "forward.end.fill").font(.title2) }
             }
@@ -554,7 +554,7 @@ struct ChangeSourceSheet: View {
     private func start() {
         let name = model.book.name
         let author = model.book.author
-        let sources = store.enabledSources.filter { $0.hasSearch }
+        let sources = store.searchSources
         total = sources.count
         done = 0
         results = []

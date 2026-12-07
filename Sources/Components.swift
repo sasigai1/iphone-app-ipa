@@ -4,13 +4,18 @@ import CryptoKit
 import UniformTypeIdentifiers
 
 extension Color {
-    static let brand = Color(red: 0.86, green: 0.42, blue: 0.27)
-    static let brand2 = Color(red: 0.71, green: 0.25, blue: 0.32)
-    static let cardBG = Color(uiColor: .secondarySystemGroupedBackground)
+    /// Monochrome palette: ink on paper (inverts in dark mode).
+    static let brand = Color(uiColor: .label)
+    static let brand2 = Color(uiColor: .secondaryLabel)
+    static let onBrand = Color(uiColor: .systemBackground)
+    static let cardBG = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 1) : .white })
+    static let pageBG = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : UIColor(white: 0.965, alpha: 1) })
+    static let hairline = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.08) })
 }
 
 extension LinearGradient {
-    static let brand = LinearGradient(colors: [Color(red: 0.93, green: 0.52, blue: 0.29), Color(red: 0.72, green: 0.25, blue: 0.33)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// Fixed dark "ink" gradient for hero cards that always carry white text.
+    static let brand = LinearGradient(colors: [Color(white: 0.20), Color(white: 0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 // MARK: - Image cache
@@ -63,7 +68,7 @@ struct CoverView: View {
         .aspectRatio(3.0 / 4.0, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(Color.black.opacity(0.06), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 4)
+        .shadow(color: .black.opacity(0.14), radius: 5, x: 0, y: 3)
         .task(id: url) {
             guard !url.isEmpty else { image = nil; return }
             if let c = ImageCache.shared.cached(url) { image = c; return }
@@ -73,12 +78,12 @@ struct CoverView: View {
 
     private func placeholder(_ size: CGSize) -> some View {
         let palettes: [[Color]] = [
-            [Color(red: 0.36, green: 0.42, blue: 0.62), Color(red: 0.20, green: 0.24, blue: 0.40)],
-            [Color(red: 0.75, green: 0.44, blue: 0.33), Color(red: 0.52, green: 0.24, blue: 0.22)],
-            [Color(red: 0.33, green: 0.55, blue: 0.48), Color(red: 0.16, green: 0.34, blue: 0.30)],
-            [Color(red: 0.62, green: 0.48, blue: 0.70), Color(red: 0.38, green: 0.26, blue: 0.48)],
-            [Color(red: 0.80, green: 0.62, blue: 0.36), Color(red: 0.55, green: 0.38, blue: 0.18)],
-            [Color(red: 0.45, green: 0.45, blue: 0.48), Color(red: 0.22, green: 0.22, blue: 0.26)],
+            [Color(white: 0.16), Color(white: 0.04)],
+            [Color(white: 0.30), Color(white: 0.12)],
+            [Color(white: 0.42), Color(white: 0.22)],
+            [Color(white: 0.24), Color(white: 0.08)],
+            [Color(white: 0.36), Color(white: 0.18)],
+            [Color(white: 0.12), Color(white: 0.02)],
         ]
         let idx = abs(title.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % palettes.count
         return ZStack {
@@ -110,8 +115,8 @@ struct TagChip: View {
         Text(text)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(color.opacity(0.12), in: Capsule())
-            .foregroundColor(color)
+            .overlay(Capsule().stroke(color.opacity(0.35), lineWidth: 0.5))
+            .foregroundColor(color.opacity(0.85))
     }
 }
 
@@ -173,7 +178,7 @@ struct SearchBookRow: View {
                     Image(systemName: "dot.radiowaves.left.and.right").font(.caption2)
                     Text(sourcesCount > 1 ? "\(book.originName) 等 \(sourcesCount) 个来源" : book.originName).font(.caption2)
                 }
-                .foregroundColor(.brand.opacity(0.9))
+                .foregroundColor(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -188,10 +193,10 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 14) {
             ZStack {
-                Circle().fill(Color.brand.opacity(0.12)).frame(width: 110, height: 110)
-                Image(systemName: icon).font(.system(size: 44, weight: .light)).foregroundStyle(LinearGradient.brand)
+                Circle().stroke(Color.hairline, lineWidth: 1).frame(width: 110, height: 110)
+                Image(systemName: icon).font(.system(size: 40, weight: .ultraLight)).foregroundColor(.brand)
             }
-            Text(title).font(.title3.bold())
+            Text(title).font(.system(.title3, design: .serif).weight(.semibold))
             Text(message).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center).padding(.horizontal, 40)
         }
     }
@@ -205,10 +210,10 @@ struct BrandButtonStyle: ButtonStyle {
             .padding(.horizontal, 18).padding(.vertical, 11)
             .frame(maxWidth: .infinity)
             .background {
-                if filled { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LinearGradient.brand) }
-                else { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.brand.opacity(0.12)) }
+                if filled { Capsule().fill(Color.brand) }
+                else { Capsule().stroke(Color.brand, lineWidth: 1) }
             }
-            .foregroundColor(filled ? .white : .brand)
+            .foregroundColor(filled ? .onBrand : .brand)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
