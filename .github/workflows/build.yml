@@ -1,0 +1,65 @@
+name: Build Shijuan IPA
+
+on:
+  push:
+    branches: [novel-reader]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Select Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          echo "Using $X"
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version
+
+      - name: Generate app icon
+        run: python3 tools/icon.py
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Shijuan.xcodeproj \
+            -scheme Shijuan \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath dd \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
+            build 2>&1 | tee build.log | grep -E "error:|warning: unre|\*\* BUILD" || true
+          test -d dd/Build/Products/Release-iphoneos/Shijuan.app
+
+      - name: Package into ipa
+        run: |
+          mkdir -p Payload
+          cp -R dd/Build/Products/Release-iphoneos/Shijuan.app Payload/
+          ls Payload/Shijuan.app | head -50
+          zip -qry Shijuan.ipa Payload
+          ls -lh Shijuan.ipa
+
+      - name: Publish release with ipa
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: shijuan-v1.0-${{ github.run_number }}
+          name: 拾卷 小说阅读 IPA
+          files: Shijuan.ipa

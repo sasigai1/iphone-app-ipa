@@ -1,0 +1,5 @@
+*.xcodeproj
+dd/
+Payload/
+*.ipa
+Sources/Assets.xcassets/
