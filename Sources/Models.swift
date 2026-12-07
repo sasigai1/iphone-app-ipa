@@ -391,3 +391,7 @@ extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     var nilIfEmpty: String? { trimmed.isEmpty ? nil : self }
 }
+
+extension Substring {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
