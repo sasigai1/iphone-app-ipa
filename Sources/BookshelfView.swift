@@ -75,8 +75,10 @@ struct BookshelfView: View {
                 ToolbarItem(placement: .navigationBarTrailing) { menu }
             }
             .navigationDestination(isPresented: Binding(get: { detailBook != nil }, set: { if !$0 { detailBook = nil } })) { if let b = detailBook { BookDetailView(book: b) } }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.plainText, .text, UTType(filenameExtension: "txt") ?? .plainText], allowsMultipleSelection: true) { res in
-                importLocal(res)
+            .onChange(of: showImporter) { v in
+                guard v else { return }
+                showImporter = false
+                DocPicker.present(types: [.plainText, .text, .data]) { urls in importLocal(.success(urls)) }
             }
             .alert("设置分组", isPresented: Binding(get: { groupEditBook != nil }, set: { if !$0 { groupEditBook = nil } })) {
                 TextField("分组名（留空移出分组）", text: $groupName)

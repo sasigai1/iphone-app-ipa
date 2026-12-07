@@ -45,7 +45,7 @@ struct MineView: View {
                 }
                 Section {
                     VStack(spacing: 6) {
-                        Text("拾卷 · 1.0").font(.footnote.bold())
+                        Text("拾卷 · 1.0.1").font(.footnote.bold())
                         Text("内容来自你自行导入的书源，请支持正版。").font(.caption2).foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -55,17 +55,22 @@ struct MineView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("我的")
             .onAppear { refreshSize() }
-            .fileImporter(isPresented: $showRestore, allowedContentTypes: [.json, .data]) { res in
-                guard case .success(let u) = res else { return }
-                let ok = u.startAccessingSecurityScopedResource()
-                defer { if ok { u.stopAccessingSecurityScopedResource() } }
-                if let d = try? Data(contentsOf: u), store.restore(d) { toast = "恢复成功" } else { toast = "不是有效的拾卷备份" }
+            .onChange(of: showRestore) { v in
+                guard v else { return }
+                showRestore = false
+                DocPicker.present(types: [.json, .data], multiple: false) { urls in
+                    guard let u = urls.first else { return }
+                    if let d = try? Data(contentsOf: u), store.restore(d) { toast = "恢复成功" } else { toast = "不是有效的拾卷备份" }
+                }
             }
-            .fileImporter(isPresented: $showTxt, allowedContentTypes: [.plainText, .text], allowsMultipleSelection: true) { res in
-                guard case .success(let urls) = res else { return }
-                var n = 0
-                for u in urls { if let b = try? LocalImporter.importTxt(u) { store.addBook(b); n += 1 } }
-                toast = n > 0 ? "已导入 \(n) 本" : "导入失败"
+            .onChange(of: showTxt) { v in
+                guard v else { return }
+                showTxt = false
+                DocPicker.present(types: [.plainText, .text, .data]) { urls in
+                    var n = 0
+                    for u in urls { if let b = try? LocalImporter.importTxt(u) { store.addBook(b); n += 1 } }
+                    toast = n > 0 ? "已导入 \(n) 本" : "导入失败"
+                }
             }
             .confirmationDialog("清除所有已缓存的章节？", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("清除（保留本地书）", role: .destructive) {

@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CryptoKit
+import UniformTypeIdentifiers
 
 extension Color {
     static let brand = Color(red: 0.86, green: 0.42, blue: 0.27)
@@ -251,4 +252,37 @@ struct Toast: ViewModifier {
 
 extension View {
     func toast(_ text: Binding<String?>) -> some View { modifier(Toast(text: text)) }
+}
+
+// MARK: - Document picker (UIKit, avoids SwiftUI .fileImporter conflicts)
+
+final class DocPicker: NSObject, UIDocumentPickerDelegate {
+    static let shared = DocPicker()
+    private var handler: (@MainActor ([URL]) -> Void)?
+
+    static func present(types: [UTType], multiple: Bool = true, _ done: @escaping @MainActor ([URL]) -> Void) {
+        shared.handler = done
+        let vc = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        vc.allowsMultipleSelection = multiple
+        vc.delegate = shared
+        DispatchQueue.main.async {
+            guard var top = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first?.rootViewController else { return }
+            while let p = top.presentedViewController { top = p }
+            top.present(vc, animated: true)
+        }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let h = handler; handler = nil
+        Task { @MainActor in h?(urls) }
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { handler = nil }
+}
+
+enum TextDecode {
+    static func string(_ d: Data) -> String? {
+        var s = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) ?? String(data: d, encoding: Net.gb18030)
+        if s?.hasPrefix("\u{FEFF}") == true { s?.removeFirst() }
+        return s
+    }
 }

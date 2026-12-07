@@ -103,21 +103,42 @@ final class Store: ObservableObject {
     var sourceGroups: [String] { Array(Set(sources.flatMap { $0.groupList })).sorted() }
 
     @discardableResult
-    func importSources(text: String) -> Int {
-        let t = text.trimmed
-        guard let data = t.data(using: .utf8) else { return 0 }
+    nonisolated static func parseSources(_ text: String) -> [BookSource] {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("\u{FEFF}") { t.removeFirst() }
+        guard let data = t.data(using: .utf8) else { return [] }
         var dicts: [Any] = []
-        if let obj = try? JSONSerialization.jsonObject(with: data) {
+        if let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
             if let a = obj as? [Any] { dicts = a } else if let d = obj as? [String: Any] {
-                if let list = d["sources"] as? [Any] { dicts = list } else { dicts = [d] }
+                if let list = d["sources"] as? [Any] { dicts = list } else if let list = d["bookSources"] as? [Any] { dicts = list } else { dicts = [d] }
             }
         }
         var added: [BookSource] = []
+        let dec = JSONDecoder()
         for d in dicts {
             guard JSONSerialization.isValidJSONObject(d), let dd = try? JSONSerialization.data(withJSONObject: d),
-                  let s = try? JSONDecoder().decode(BookSource.self, from: dd) else { continue }
+                  let s = try? dec.decode(BookSource.self, from: dd) else { continue }
             added.append(s)
         }
+        return added
+    }
+
+    func importSources(text: String) -> Int { mergeSources(Store.parseSources(text)) }
+
+    func importSources(files urls: [URL]) async -> Int {
+        let parsed: [BookSource] = await Task.detached(priority: .userInitiated) {
+            var all: [BookSource] = []
+            for u in urls {
+                guard let d = try? Data(contentsOf: u), let t = TextDecode.string(d) else { continue }
+                all += Store.parseSources(t)
+            }
+            return all
+        }.value
+        return mergeSources(parsed)
+    }
+
+    @discardableResult
+    func mergeSources(_ added: [BookSource]) -> Int {
         guard !added.isEmpty else { return 0 }
         var map = Dictionary(sources.map { ($0.bookSourceUrl, $0) }, uniquingKeysWith: { a, _ in a })
         var order = sources.map { $0.bookSourceUrl }
@@ -135,7 +156,9 @@ final class Store: ObservableObject {
             u = src
         }
         let resp = try await Net.shared.fetch(RequestSpec(url: u))
-        let n = importSources(text: resp.body)
+        let body = resp.body
+        let parsed = await Task.detached(priority: .userInitiated) { Store.parseSources(body) }.value
+        let n = mergeSources(parsed)
         if n == 0 { throw NetError.message("没有识别到书源（需要阅读 3.0 格式的 JSON）") }
         return n
     }

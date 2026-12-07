@@ -95,7 +95,7 @@ struct SourceManagerView: View {
                 Menu {
                     Button { showURLImport = true } label: { Label("网络导入", systemImage: "link") }
                     Button { importClipboard() } label: { Label("剪贴板导入", systemImage: "doc.on.clipboard") }
-                    Button { showFileImport = true } label: { Label("文件导入", systemImage: "folder") }
+                    Button { importFiles() } label: { Label("文件导入", systemImage: "folder") }
                     Button { creating = true } label: { Label("新建书源", systemImage: "plus.square") }
                 } label: { Image(systemName: "plus.circle.fill").font(.title3) }
             }
@@ -121,16 +121,6 @@ struct SourceManagerView: View {
             Button("导入") { importFromURL() }
             Button("取消", role: .cancel) {}
         } message: { Text("支持阅读 3.0 书源 JSON 链接，也支持 yuedu:// 导入链接") }
-        .fileImporter(isPresented: $showFileImport, allowedContentTypes: [.json, .plainText, .text], allowsMultipleSelection: true) { res in
-            guard case .success(let urls) = res else { return }
-            var n = 0
-            for u in urls {
-                let ok = u.startAccessingSecurityScopedResource()
-                if let d = try? Data(contentsOf: u), let t = String(data: d, encoding: .utf8) { n += store.importSources(text: t) }
-                if ok { u.stopAccessingSecurityScopedResource() }
-            }
-            toast = n > 0 ? "导入 \(n) 个书源" : "未识别到书源"
-        }
         .sheet(item: $editing) { s in
             NavigationStack { SourceEditView(source: s) }
         }
@@ -172,6 +162,18 @@ struct SourceManagerView: View {
         guard let i = store.sources.firstIndex(where: { $0.id == s.id }) else { return }
         let x = store.sources.remove(at: i)
         store.sources.insert(x, at: 0)
+    }
+
+    private func importFiles() {
+        DocPicker.present(types: [.json, .plainText, .text, .data]) { urls in
+            guard !urls.isEmpty else { return }
+            importing = true
+            Task {
+                let n = await store.importSources(files: urls)
+                importing = false
+                toast = n > 0 ? "导入 \(n) 个书源" : "文件里没有识别到阅读 3.0 书源"
+            }
+        }
     }
 
     private func importClipboard() {
