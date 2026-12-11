@@ -85,7 +85,7 @@ final class AppState: ObservableObject {
             if type == "alert" {
                 Haptics.warning()
                 self.banner = ev
-                Notifier.notifyLiveAlert(data)
+                // 系统通知统一由 AlertChecker 按新预警去重后发送，避免前后台重复提醒
                 Task { await self.refreshAlertCount() }
             } else if type == "cookie-status" {
                 self.banner = ev

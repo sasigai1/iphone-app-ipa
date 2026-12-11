@@ -52,7 +52,11 @@ enum JSON: Decodable, Hashable {
     func data(pretty: Bool = false) -> Data {
         let a = any
         if JSONSerialization.isValidJSONObject(a), let d = try? JSONSerialization.data(withJSONObject: a, options: pretty ? [.prettyPrinted, .sortedKeys] : []) { return d }
-        if let d = try? JSONSerialization.data(withJSONObject: a, options: [.fragmentsAllowed]) { return d }
+        // 顶层标量：包一层数组再去掉方括号（避免 ObjC 异常）
+        let wrapped: [Any] = [a]
+        if JSONSerialization.isValidJSONObject(wrapped), let d = try? JSONSerialization.data(withJSONObject: wrapped, options: []), d.count >= 2 {
+            return d.subdata(in: 1..<(d.count - 1))
+        }
         return Data("null".utf8)
     }
 
@@ -190,6 +194,7 @@ enum JSON: Decodable, Hashable {
         case .null: return NSNull()
         case .bool(let b): return b
         case .number(let d):
+            if !d.isFinite { return NSNull() }
             if d == d.rounded() && abs(d) < 9e15 { return Int64(d) }
             return d
         case .string(let s): return s

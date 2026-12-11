@@ -44,6 +44,8 @@ struct PlatformRow: View {
     let cap: JSON
     let onToggle: (Bool) -> Void
     @State private var expanded = false
+    @State private var testing = false
+    @State private var testResult: String?
 
     var body: some View {
         let state = p["state"].str("healthy")
@@ -71,6 +73,9 @@ struct PlatformRow: View {
                 Text("今日 \(p["resultCount"].int) 条")
             }
             .font(.caption2).foregroundStyle(.secondary)
+            if p["collectMode"].exists {
+                Label(p["collectMode"].str(), systemImage: "gearshape.2").font(.caption2).foregroundStyle(Theme.cyan)
+            }
             ProgressView(value: min(100, p["successRate"].num), total: 100).tint(color)
             if p["lastError"].exists {
                 Label(p["lastError"].str(), systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(Theme.amber).lineLimit(3)
@@ -88,8 +93,30 @@ struct PlatformRow: View {
                     }
                 }
             }
-            Button { withAnimation { expanded.toggle() } } label: {
-                Text(expanded ? "收起" : "详情与能力").font(.caption.weight(.semibold))
+            if let t = testResult {
+                Text(t).font(.caption2).foregroundStyle(.secondary).lineLimit(4).textSelection(.enabled)
+            }
+            HStack {
+                Button { withAnimation { expanded.toggle() } } label: {
+                    Text(expanded ? "收起" : "详情与能力").font(.caption.weight(.semibold))
+                }
+                Spacer()
+                Button {
+                    testing = true
+                    Task {
+                        defer { testing = false }
+                        do {
+                            let r = try await API.shared.post("/api/platforms/test", ["channel": p["id"].str()])
+                            let titles = r["sample"].strings.prefix(3).joined(separator: "｜")
+                            testResult = r["count"].int > 0
+                                ? "✅ 「\(r["keyword"].str())」\(r["count"].int) 条 · \(r["method"].str())\(titles.isEmpty ? "" : "\n" + titles)"
+                                : "❌ 「\(r["keyword"].str())」0 条 · \(r["error"].str("无结果"))"
+                        } catch { testResult = "❌ " + error.localizedDescription }
+                    }
+                } label: {
+                    if testing { ProgressView() } else { Label("测试采集", systemImage: "play.circle").font(.caption.weight(.semibold)) }
+                }
+                .disabled(testing)
             }
         }
         .glass(tint: on && state != "healthy" ? color : nil)

@@ -119,6 +119,16 @@ enum LocalServer {
             Logs.audit("platform_toggle", "平台\(body["enable"].bool ? "启用" : "禁用"): \(Channels.name(ch))")
             return ["success": true, "channel": JSON(ch), "enabled": body["enable"], "disabled": JSON(d), "active": JSON(Engine.activeChannels())]
 
+        case ("POST", "platforms") where p.count == 2 && p[1] == "test":
+            let ch = body["channel"].s
+            guard Engine.allChannels.contains(ch) else { throw APIError(status: 400, message: "无效平台") }
+            let kw = body["keyword"].truthy ? body["keyword"].s : (Engine.keywords().first?["name"].s ?? "热搜")
+            let out = await Collectors.runWithTimeout(ch, term: kw, start: nil, end: nil, timeout: Double(Engine.defaultTimeouts[ch] ?? 20) + 25)
+            let name = Channels.name(ch)
+            Engine.updateHealth([name: out.results.isEmpty && out.error != nil ? ["count": 0, "error": JSON(out.error!)] : ["count": JSON(out.results.count), "error": nil]])
+            return ["keyword": JSON(kw), "count": JSON(out.results.count), "error": JSON(out.error), "method": JSON(out.method),
+                    "sample": JSON(out.results.prefix(5).map { $0["title"].s.prefixStr(30) })]
+
         // MARK: Cookie
         case ("GET", "cookies") where p.count == 2 && p[1] == "status": return CookieVault.allStatus()
         case ("GET", "cookies") where p.count == 2 && p[1] == "validate": return await CookieVault.validateAll()
