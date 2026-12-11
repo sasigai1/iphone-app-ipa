@@ -1,0 +1,72 @@
+name: Build Yuqing IPA
+
+on:
+  push:
+    branches: [yuqing-ios]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Select Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          echo "Using $X"
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version
+
+      - name: Generate app icon
+        run: python3 tools/icon.py
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Yuqing.xcodeproj \
+            -scheme Yuqing \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath dd \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
+            build > build.log 2>&1 || true
+          if [ ! -f dd/Build/Products/Release-iphoneos/Yuqing.app/Yuqing ]; then
+            echo "=====ERRORS====="
+            grep -E "error:" build.log | sed 's#^.*/Sources/##' | sort -u | head -150
+            echo "=====END====="
+            exit 1
+          fi
+          grep -c "warning:" build.log || true
+
+      - name: Package into ipa
+        run: |
+          mkdir -p Payload
+          cp -R dd/Build/Products/Release-iphoneos/Yuqing.app Payload/
+          ls Payload/Yuqing.app | head -50
+          zip -qry Yuqing.ipa Payload
+          ls -lh Yuqing.ipa
+
+      - name: Publish release with ipa
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: yuqing-v1.0-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: 舆情哨兵 v1.0 (build ${{ github.run_number }})
+          files: Yuqing.ipa
