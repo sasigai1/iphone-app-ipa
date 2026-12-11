@@ -10,10 +10,12 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>processing</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.sasigai1.yuqing.refresh</string>
+		<string>com.sasigai1.yuqing.collect</string>
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>

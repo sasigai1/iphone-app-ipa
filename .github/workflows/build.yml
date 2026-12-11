@@ -66,7 +66,7 @@ jobs:
       - name: Publish release with ipa
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: yuqing-v1.0-${{ github.run_number }}
+          tag_name: yuqing-v2.0-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: 舆情哨兵 v1.0 (build ${{ github.run_number }})
+          name: 舆情哨兵 v2.0 无服务器版 (build ${{ github.run_number }})
           files: Yuqing.ipa

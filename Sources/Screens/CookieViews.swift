@@ -38,7 +38,7 @@ struct CookieSite: Identifiable {
                    hint: "短信验证码登录最稳定", storeID: "5A3E0C1B-1D2E-4F10-9A01-000000000003", validatorKey: "zhihu"),
         CookieSite(id: "xhs", name: "小红书",
                    loginURL: "https://www.xiaohongshu.com/explore", homeURL: "https://www.xiaohongshu.com/explore",
-                   desktop: true, domains: ["xiaohongshu.com"], required: ["a1"], detect: ["a1", "web_session"], autoUpload: false,
+                   desktop: true, domains: ["xiaohongshu.com"], required: ["a1", "web_session"], detect: ["a1", "web_session"], autoUpload: false,
                    hint: "点页面「登录」用手机号验证码登录，看到头像后点「完成」（游客也有 a1，需确认已登录）", storeID: "5A3E0C1B-1D2E-4F10-9A01-000000000004", validatorKey: "xhs"),
         CookieSite(id: "douyin", name: "抖音",
                    loginURL: "https://www.douyin.com/", homeURL: "https://www.douyin.com/",
@@ -59,7 +59,13 @@ struct CookieSite: Identifiable {
         CookieSite(id: "tieba", name: "百度贴吧",
                    loginURL: "https://wappass.baidu.com/passport/?login&tpl=tb&u=https%3A%2F%2Ftieba.baidu.com%2F", homeURL: "https://tieba.baidu.com/",
                    desktop: false, domains: ["baidu.com"], required: ["BDUSS"], detect: ["BDUSS"], autoUpload: true,
-                   hint: "百度账号短信登录，BDUSS 为必需字段", storeID: "5A3E0C1B-1D2E-4F10-9A01-000000000009", validatorKey: "tieba")
+                   hint: "百度账号短信登录，BDUSS 为必需字段", storeID: "5A3E0C1B-1D2E-4F10-9A01-000000000009", validatorKey: "tieba"),
+        CookieSite(id: "toutiao", name: "今日头条", loginURL: "https://www.toutiao.com/", homeURL: "https://www.toutiao.com/",
+                   desktop: true, domains: ["toutiao.com"], required: ["sessionid"], detect: ["sessionid"], autoUpload: true,
+                   hint: "可选：点右上角「登录」用验证码登录（头条搜索也可匿名使用）", storeID: "5A3E0C1B-1D2E-4F10-9A01-00000000000A", validatorKey: "toutiao"),
+        CookieSite(id: "douban", name: "豆瓣", loginURL: "https://accounts.douban.com/passport/login?redir=https%3A%2F%2Fwww.douban.com%2F", homeURL: "https://www.douban.com/",
+                   desktop: false, domains: ["douban.com"], required: ["dbcl2"], detect: ["dbcl2"], autoUpload: true,
+                   hint: "可选：短信验证码登录，可降低豆瓣风控拦截", storeID: "5A3E0C1B-1D2E-4F10-9A01-00000000000B", validatorKey: "douban")
     ]
 
     static func site(_ id: String) -> CookieSite? { all.first { $0.id == id } }
@@ -142,7 +148,7 @@ struct CookieManagerView: View {
                 }
                 .glass()
             }
-            Text("登录在 App 内独立的浏览器环境中完成，Cookie 仅上传到你的服务器，不经过任何第三方。")
+            Text("登录在 App 内独立的浏览器环境中完成，Cookie 只保存在本机钥匙串，仅用于本机直接访问该平台。")
                 .font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
         .toolbar {
@@ -175,7 +181,7 @@ struct CookieManagerView: View {
                 perform(nil, {
                     let r = try await API.shared.post("/api/cookies/upload", ["platform": site.id, "content": text], long: true)
                     let (ok, desc) = CookieUpload.describe(r["validation"])
-                    Toast.show("\(site.name)：\(r["status"]["statusText"].str("已上传")) · \(desc)", error: ok == false)
+                    Toast.show("\(site.name)：\(r["status"]["statusText"].str("已保存")) · \(desc)", error: ok == false)
                 }) { reload += 1 }
             case .failure(let e):
                 Toast.error(e)
@@ -186,19 +192,19 @@ struct CookieManagerView: View {
                 Button("仅清除本机登录态") {
                     Task { await site.clearLocal(); Toast.show("已清除本机 \(site.name) 登录态") }
                 }
-                Button("同时清空服务器 Cookie", role: .destructive) {
+                Button("同时删除已保存的 Cookie", role: .destructive) {
                     Task {
                         await site.clearLocal()
                         do {
-                            _ = try await CookieUpload.upload(site: site.id, cookieString: "_cleared=1")
-                            Toast.show("已清空 \(site.name) 的服务器 Cookie")
+                            _ = try await API.shared.post("/api/cookies/clear", ["platform": site.id])
+                            Toast.show("已删除 \(site.name) 的 Cookie")
                         } catch { Toast.error(error) }
                         reload += 1
                     }
                 }
             }
         } message: {
-            Text("服务器端没有删除接口，「清空服务器 Cookie」会用空占位覆盖原 Cookie 文件，该平台采集将不再带登录态。")
+            Text("「仅清除本机登录态」只清 App 内浏览器的会话；「删除已保存的 Cookie」会从钥匙串移除，该平台采集将不再带登录态。")
         }
     }
 
@@ -209,7 +215,7 @@ struct CookieManagerView: View {
                 .font(.title).foregroundStyle(Theme.statusColor(st))
             VStack(alignment: .leading, spacing: 2) {
                 Text(d["overallText"].str("—")).font(.headline)
-                Text("点「登录获取」在 App 内登录，自动识别并上传 Cookie").font(.caption).foregroundStyle(.secondary)
+                Text("点「登录获取」在 App 内登录，自动识别并保存 Cookie").font(.caption).foregroundStyle(.secondary)
             }
         }
         .glass(tint: Theme.statusColor(st))
@@ -279,7 +285,7 @@ struct CookieRow: View {
                     .buttonStyle(GhostButtonStyle(color: Theme.cyan))
                 Menu {
                     Button(action: onPaste) { Label("手动粘贴 Cookie", systemImage: "doc.on.clipboard") }
-                    Button(action: onFile) { Label("上传 Cookie 文件", systemImage: "doc.badge.arrow.up") }
+                    Button(action: onFile) { Label("导入 Cookie 文件", systemImage: "doc.badge.arrow.up") }
                     Button(action: onGuide) { Label("获取教程", systemImage: "questionmark.circle") }
                     Divider()
                     Button(role: .destructive, action: onClear) { Label("清除", systemImage: "trash") }
@@ -377,13 +383,13 @@ final class CookieLoginModel: NSObject, ObservableObject, WKNavigationDelegate, 
             phase = .detected
             Haptics.success()
             if site.autoUpload {
-                message = "已检测到登录，正在同步…"
+                message = "已检测到登录，正在保存…"
                 Task {
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
                     if phase == .detected { await upload() }
                 }
             } else {
-                message = "看起来已登录，确认后点「完成」上传"
+                message = "看起来已登录，确认后点「完成」保存"
             }
         }
     }
@@ -400,11 +406,11 @@ final class CookieLoginModel: NSObject, ObservableObject, WKNavigationDelegate, 
         }
         let missing = site.required.filter { found[$0] == nil }
         phase = .uploading
-        message = missing.isEmpty ? "正在上传 \(found.count) 个 Cookie…" : "缺少 \(missing.joined(separator: ","))，仍尝试上传…"
+        message = missing.isEmpty ? "正在保存 \(found.count) 个 Cookie…" : "缺少 \(missing.joined(separator: ","))，仍尝试保存…"
         do {
             let r = try await CookieUpload.upload(site: site.id, cookieString: cookieString)
             phase = .validating
-            message = "已上传 \(r["cookieCount"].int) 条，服务器验证中…"
+            message = "已保存 \(r["cookieCount"].int) 条，在线验证中…"
             var v = r["validation"]
             if let all = try? await CookieUpload.validateAll(), all["results"][site.validatorKey].exists {
                 v = all["results"][site.validatorKey]
@@ -413,7 +419,7 @@ final class CookieLoginModel: NSObject, ObservableObject, WKNavigationDelegate, 
             let (ok, desc) = CookieUpload.describe(v)
             if ok == false {
                 phase = .failed
-                message = "服务器验证未通过：\(desc)"
+                message = "在线验证未通过：\(desc)"
                 Haptics.error()
             } else {
                 phase = .success
@@ -543,9 +549,9 @@ struct CookieLoginView: View {
                     .buttonStyle(PrimaryButtonStyle(color: Theme.green))
                 case .failed:
                     Button { model.retry() } label: { Text("继续登录") }.buttonStyle(GhostButtonStyle())
-                    Button { Task { await model.upload() } } label: { Text("重新上传") }.buttonStyle(PrimaryButtonStyle())
+                    Button { Task { await model.upload() } } label: { Text("重新保存") }.buttonStyle(PrimaryButtonStyle())
                 default:
-                    Button { Task { await model.upload() } } label: { Label("完成并上传", systemImage: "icloud.and.arrow.up.fill") }
+                    Button { Task { await model.upload() } } label: { Label("完成并保存", systemImage: "checkmark.icloud.fill") }
                         .buttonStyle(PrimaryButtonStyle(color: model.detectedAll ? Theme.green : nil))
                 }
             }
@@ -601,7 +607,7 @@ struct CookiePasteSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(busy ? "上传中…" : "上传") { submit() }
+                    Button(busy ? "保存中…" : "保存") { submit() }
                         .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

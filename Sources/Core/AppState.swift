@@ -2,63 +2,26 @@ import Foundation
 import SwiftUI
 import UserNotifications
 
-/// Server-Sent Events 客户端（/api/sse/...），断线自动重连
+/// 实时事件订阅（v2.0：订阅进程内 LocalBus，接口与 v1.0 的 SSE 客户端保持一致）
 final class SSEClient {
-    private var task: Task<Void, Never>?
-    private let session: URLSession = {
-        let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 120
-        c.timeoutIntervalForResource = 60 * 60 * 24
-        return URLSession(configuration: c)
-    }()
+    private var sub: UUID?
     var onState: ((Bool) -> Void)?
 
     func start(path: String, onEvent: @escaping (String, JSON) -> Void) {
         stop()
-        let sess = session
-        let stateCB = onState
-        task = Task {
-            var delay: UInt64 = 2
-            while !Task.isCancelled {
-                do {
-                    var req = URLRequest(url: try API.shared.url(path))
-                    req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    if let t = API.shared.token { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-                    let (bytes, resp) = try await sess.bytes(for: req)
-                    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                    if code != 200 { throw APIError(status: code, message: "SSE \(code)") }
-                    await MainActor.run { stateCB?(true) }
-                    delay = 2
-                    var event = "message"
-                    for try await line in bytes.lines {
-                        if Task.isCancelled { break }
-                        if line.hasPrefix("event:") {
-                            event = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
-                        } else if line.hasPrefix("data:") {
-                            let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                            let j = JSON.parse(Data(payload.utf8))
-                            let ev = event
-                            await MainActor.run { onEvent(ev, j) }
-                            event = "message"
-                        }
-                    }
-                } catch {
-                    if Task.isCancelled { break }
-                }
-                await MainActor.run { stateCB?(false) }
-                if Task.isCancelled { break }
-                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
-                delay = min(delay * 2, 60)
-            }
-        }
+        var scope = "global"
+        if let r = path.range(of: "/api/sse/keywords/") { scope = "kw:" + String(path[r.upperBound...]) }
+        sub = LocalBus.shared.subscribe(scope: scope, onEvent)
+        let cb = onState
+        DispatchQueue.main.async { cb?(true) }
     }
 
     func stop() {
-        task?.cancel()
-        task = nil
+        if let s = sub { LocalBus.shared.unsubscribe(s) }
+        sub = nil
     }
 
-    deinit { task?.cancel() }
+    deinit { stop() }
 }
 
 struct LiveEvent: Identifiable {
@@ -93,10 +56,6 @@ struct LiveEvent: Identifiable {
 
 @MainActor
 final class AppState: ObservableObject {
-    @Published var token: String? = Keychain.get("token")
-    @Published var username: String = UserDefaults.standard.string(forKey: "username") ?? ""
-    @Published var role: String = UserDefaults.standard.string(forKey: "role") ?? ""
-    @Published var server: String = Prefs.server
     @Published var liveEvents: [LiveEvent] = []
     @Published var liveConnected = false
     @Published var banner: LiveEvent?
@@ -106,78 +65,20 @@ final class AppState: ObservableObject {
 
     private let globalSSE = SSEClient()
 
-    var isAdmin: Bool { role == "admin" }
-    var loggedIn: Bool { token != nil }
+    /// v2.0 无后端登录：始终处于本机模式
+    var loggedIn: Bool { true }
+    var isAdmin: Bool { false }
+    let username = "本机"
+    let server = "本机引擎（无服务器）"
 
-    init() {
-        NotificationCenter.default.addObserver(forName: .sessionExpired, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.expire() }
-        }
-    }
-
-    func expire() {
-        guard token != nil else { return }
-        Keychain.set(nil, for: "token")
-        token = nil
-        stopLive()
-    }
-
-    func login(server: String, username: String, password: String) async throws {
-        let s = API.normalize(server)
-        Prefs.server = s
-        self.server = s
-        var body: [String: Any] = ["password": password]
-        if !username.trimmingCharacters(in: .whitespaces).isEmpty { body["username"] = username.trimmingCharacters(in: .whitespaces) }
-        let r = try await API.shared.post("/api/auth/login", body)
-        guard let tok = r["token"].string, !tok.isEmpty else { throw APIError(status: 0, message: "服务器未返回令牌") }
-        Keychain.set(tok, for: "token")
-        let u = r["user"]["username"].str(username)
-        let ro = r["user"]["role"].str("user")
-        UserDefaults.standard.set(u, forKey: "username")
-        UserDefaults.standard.set(ro, forKey: "role")
-        Prefs.lastUsername = username
-        self.username = u
-        self.role = ro
-        self.token = tok
-        Notifier.requestPermissionIfNeeded()
-        startLive()
-    }
-
-    func register(server: String, username: String, password: String, displayName: String) async throws {
-        let s = API.normalize(server)
-        Prefs.server = s
-        self.server = s
-        try await API.shared.post("/api/auth/register", ["username": username, "password": password, "displayName": displayName])
-    }
-
-    func verify() async {
-        guard token != nil else { return }
-        do {
-            let r = try await API.shared.get("/api/auth/verify")
-            if r["valid"].bool {
-                username = r["user"]["username"].str(username)
-                role = r["user"]["role"].str(role)
-                UserDefaults.standard.set(username, forKey: "username")
-                UserDefaults.standard.set(role, forKey: "role")
-            }
-        } catch let e as APIError where e.status == 401 {
-            expire()
-        } catch {}
-    }
-
-    func logout() async {
-        _ = try? await API.shared.post("/api/auth/logout")
-        Keychain.set(nil, for: "token")
-        API.shared.vaultToken = nil
-        token = nil
-        stopLive()
-    }
+    init() {}
 
     func startLive() {
         globalSSE.onState = { [weak self] ok in self?.liveConnected = ok }
         globalSSE.start(path: "/api/sse/global") { [weak self] type, data in
             guard let self = self else { return }
             if type == "connected" { self.liveConnected = true; return }
+            if type == "alert-written" { Task { await self.refreshAlertCount() }; return }
             let ev = LiveEvent(type: type, data: data)
             self.liveEvents.insert(ev, at: 0)
             if self.liveEvents.count > 50 { self.liveEvents.removeLast(self.liveEvents.count - 50) }

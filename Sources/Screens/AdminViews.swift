@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import UniformTypeIdentifiers
 
 // MARK: - 平台健康
 
@@ -360,9 +361,9 @@ struct SystemView: View {
                 StatTile(title: "错误数", value: "\(s["errorCount"].int)", icon: "ladybug", color: s["errorCount"].int > 0 ? Theme.red : Theme.green)
             }
             VStack(alignment: .leading, spacing: 6) {
-                KVRow(k: "Cookie 目录", v: s["cookieConfigured"].bool ? "已配置" : "未配置")
+                KVRow(k: "平台登录", v: s["cookieConfigured"].bool ? "已登录部分平台" : "未登录任何平台")
                 KVRow(k: "数据保留", v: "\(d["set"]["dataRetentionDays"].int) 天")
-                KVRow(k: "采集脚本", v: d["set"]["monitorConfigured"].bool ? "已配置" : "未配置")
+                KVRow(k: "采集引擎", v: "设备端原生（无服务器）")
             }
             .glass()
 
@@ -430,25 +431,55 @@ struct BackupsView: View {
     @State private var reload = 0
     @State private var restoreTarget: String?
     @State private var busy = false
+    @State private var exportURL: URL?
+    @State private var showImport = false
+    @State private var importReplace = true
+    @State private var confirmWipe = false
 
     var body: some View {
-        RemotePage("备份与恢复", inline: true, reloadToken: reload, fetch: {
-            try await API.shared.get("/api/system/backups")
+        RemotePage("本地数据与备份", inline: true, reloadToken: reload, fetch: {
+            try await API.shared.many(["b": "/api/system/backups", "s": "/api/system/stats"])
         }) { d, _ in
+            let s = d["s"]
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                StatTile(title: "本地数据", value: s["dataSize"].str("—"), icon: "internaldrive", color: Theme.cyan, sub: "\(s["fileCount"].int) 个文件")
+                StatTile(title: "关键词", value: "\(s["keywordCount"].int)", icon: "scope", color: Theme.violet, sub: "累计采集 \(s["totalSearches"].int) 次")
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "导出 / 导入", icon: "square.and.arrow.up.on.square")
+                Text("把全部关键词、结果、预警、追踪、学习数据打包成一个 JSON 文件，可存到「文件」、AirDrop 到另一台设备，或用于迁移。Cookie 存在钥匙串中，不会被导出。")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Button {
+                        do { exportURL = try Backup.exportFile() } catch { Toast.error(error) }
+                    } label: { Label("导出 JSON", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(PrimaryButtonStyle())
+                    Menu {
+                        Button { importReplace = true; showImport = true } label: { Label("导入并覆盖当前数据", systemImage: "arrow.triangle.2.circlepath") }
+                        Button { importReplace = false; showImport = true } label: { Label("导入并合并（同名文件覆盖）", systemImage: "plus.square.on.square") }
+                    } label: {
+                        Label("导入", systemImage: "square.and.arrow.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .padding(.vertical, 12).padding(.horizontal, 16)
+                            .background(Capsule().fill(Theme.subtle))
+                    }
+                }
+            }
+            .glass()
             Button {
                 busy = true
                 perform(nil, {
                     let r = try await API.shared.post("/api/system/backup", [:], long: true)
-                    Toast.show("备份完成：\(r["filename"].str()) · \(r["sizeKB"].int) KB")
+                    Toast.show("快照完成：\(r["filename"].str()) · \(r["sizeKB"].int) KB")
                 }) { busy = false; reload += 1 }
             } label: {
-                HStack { if busy { ProgressView().tint(.white) }; Label("立即备份", systemImage: "externaldrive.badge.plus") }
+                HStack { if busy { ProgressView().tint(.white) }; Label("创建本机快照", systemImage: "externaldrive.badge.plus") }
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(PrimaryButtonStyle(color: Theme.violet))
             .disabled(busy)
-            Text("服务器每天凌晨 3 点自动备份；恢复前会先自动备份当前数据。").font(.caption).foregroundStyle(.secondary)
-            if d.array.isEmpty { EmptyState(icon: "externaldrive", title: "暂无备份") }
-            ForEach(d.array, id: \.self) { b in
+            Text("快照保存在 App 的「文稿/backups」目录（可在「文件」App 中看到），保留最近 10 份；恢复前会自动再做一次快照。").font(.caption).foregroundStyle(.secondary)
+            if d["b"].array.isEmpty { EmptyState(icon: "externaldrive", title: "暂无本机快照") }
+            ForEach(d["b"].array, id: \.self) { b in
                 HStack {
                     Image(systemName: "archivebox.fill").foregroundStyle(Theme.violet)
                     VStack(alignment: .leading, spacing: 2) {
@@ -461,133 +492,50 @@ struct BackupsView: View {
                 }
                 .glass(padding: 12)
             }
+            Button(role: .destructive) { confirmWipe = true } label: { Label("清空全部本地数据", systemImage: "trash") }
+                .buttonStyle(GhostButtonStyle(color: Theme.red))
+                .padding(.top, 8)
         }
-        .confirmationDialog("恢复备份将覆盖当前数据", isPresented: Binding(get: { restoreTarget != nil }, set: { if !$0 { restoreTarget = nil } }), titleVisibility: .visible) {
+        .sheet(item: Binding(get: { exportURL.map { ShareItem(url: $0) } }, set: { exportURL = $0?.url })) { item in
+            ShareSheet(items: [item.url])
+        }
+        .fileImporter(isPresented: $showImport, allowedContentTypes: [.json, .data, .plainText], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                guard let u = urls.first else { return }
+                do {
+                    let n = try Backup.importFile(u, replace: importReplace)
+                    Toast.show("已导入 \(n) 个数据文件")
+                    Haptics.success()
+                    reload += 1
+                } catch { Toast.error(error) }
+            case .failure(let e): Toast.error(e)
+            }
+        }
+        .confirmationDialog("恢复快照将覆盖当前数据", isPresented: Binding(get: { restoreTarget != nil }, set: { if !$0 { restoreTarget = nil } }), titleVisibility: .visible) {
             Button("恢复 \(restoreTarget ?? "")", role: .destructive) {
                 guard let f = restoreTarget else { return }
                 perform("已恢复 \(f)", { try await API.shared.post("/api/system/backup/restore/\(f)", [:], long: true) }) { reload += 1 }
             }
         }
+        .confirmationDialog("清空全部本地数据？", isPresented: $confirmWipe, titleVisibility: .visible) {
+            Button("先快照再清空", role: .destructive) {
+                _ = try? Backup.create()
+                _ = try? Store.shared.importBundle(["format": "yuqing-local-backup", "files": [:]], replace: true)
+                Toast.show("已清空（已自动快照）")
+                reload += 1
+            }
+        } message: { Text("关键词、结果、预警、追踪等将被删除；平台 Cookie 不受影响。") }
     }
 }
 
-// MARK: - 用户管理
-
-struct UsersView: View {
-    @State private var reload = 0
-    @State private var showAdd = false
-    @State private var pwdTarget: String?
-    @State private var showPwd = false
-
-    var body: some View {
-        RemotePage("用户管理", inline: true, reloadToken: reload, fetch: {
-            try await API.shared.get("/api/auth/users")
-        }) { d, reloadNow in
-            ForEach(d["users"].array, id: \.self) { u in
-                let name = u["username"].str()
-                let role = u["role"].str("user")
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle().fill((u["enabled"].bool ? Theme.cyan : Color.gray).gradient).frame(width: 40, height: 40)
-                        Text(String(name.prefix(1)).uppercased()).font(.headline).foregroundStyle(.white)
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Text(u["displayName"].str(name)).font(.headline)
-                            Text("@\(name)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        HStack(spacing: 6) {
-                            Pill(text: roleName(role), color: role == "admin" ? Theme.red : role == "viewer" ? .gray : Theme.cyan)
-                            Pill(text: u["enabled"].bool ? "启用" : "已禁用", color: u["enabled"].bool ? Theme.green : Theme.red)
-                            Text(Fmt.time(u["createdAt"])).font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    Menu {
-                        if name != "admin" {
-                            Menu("修改角色") {
-                                ForEach(["admin", "user", "viewer"], id: \.self) { r in
-                                    Button { perform("角色已更新", { try await API.shared.post("/api/auth/users/\(name)/role", ["role": r]) }, then: reloadNow) } label: {
-                                        Label(roleName(r), systemImage: r == role ? "checkmark" : "person")
-                                    }
-                                }
-                            }
-                            Button { perform(u["enabled"].bool ? "已禁用" : "已启用", { try await API.shared.post("/api/auth/users/\(name)/toggle") }, then: reloadNow) } label: {
-                                Label(u["enabled"].bool ? "禁用账号" : "启用账号", systemImage: u["enabled"].bool ? "nosign" : "checkmark.circle")
-                            }
-                        }
-                        Button { pwdTarget = name; showPwd = true } label: { Label("重置密码", systemImage: "key") }
-                        Button {
-                            Task {
-                                do {
-                                    let r = try await API.shared.post("/api/auth/users/\(name)/revoke-sessions")
-                                    Toast.show("已下线 \(r["revoked"].int) 个会话")
-                                } catch { Toast.error(error) }
-                            }
-                        } label: { Label("强制下线", systemImage: "rectangle.portrait.and.arrow.right") }
-                        if name != "admin" {
-                            Divider()
-                            Button(role: .destructive) { perform("已删除", { try await API.shared.delete("/api/auth/users/\(name)") }, then: reloadNow) } label: {
-                                Label("删除用户", systemImage: "trash")
-                            }
-                        }
-                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                }
-                .glass()
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button { showAdd = true } label: { Image(systemName: "person.badge.plus") }
-            }
-        }
-        .sheet(isPresented: $showAdd) { AddUserSheet { reload += 1 } }
-        .textPrompt("重置「\(pwdTarget ?? "")」的密码", isPresented: $showPwd, message: "6-128 位", placeholder: "新密码", secure: true) { p in
-            guard let n = pwdTarget else { return }
-            perform("密码已重置", { try await API.shared.post("/api/auth/users/\(n)/password", ["password": p]) })
-        }
-    }
-
-    private func roleName(_ r: String) -> String {
-        switch r { case "admin": return "管理员"; case "viewer": return "只读"; default: return "用户" }
-    }
+struct ShareItem: Identifiable {
+    var id: String { url.path }
+    let url: URL
 }
 
-struct AddUserSheet: View {
-    @Environment(\.dismiss) var dismiss
-    let onDone: () -> Void
-    @State private var username = ""
-    @State private var display = ""
-    @State private var password = ""
-    @State private var role = "user"
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("用户名（3-32位字母/数字/下划线）", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("显示名称", text: $display)
-                SecureField("初始密码（至少6位）", text: $password)
-                Picker("角色", selection: $role) {
-                    Text("管理员").tag("admin")
-                    Text("用户").tag("user")
-                    Text("只读").tag("viewer")
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(RadarBackground())
-            .navigationTitle("新建用户")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("创建") {
-                        perform("用户已创建", {
-                            try await API.shared.post("/api/auth/users", ["username": username, "displayName": display, "password": password, "role": role])
-                        }) { dismiss(); onDone() }
-                    }
-                    .disabled(username.count < 3 || password.count < 6)
-                }
-            }
-        }
-    }
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

@@ -112,7 +112,7 @@ struct DashboardContent: View {
 
     private var liveFeed: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "实时动态", icon: "bolt.horizontal.fill", trailing: "SSE")
+            SectionHeader(title: "实时动态", icon: "bolt.horizontal.fill", trailing: "LIVE")
             ForEach(app.liveEvents.prefix(6)) { e in
                 HStack(spacing: 10) {
                     StatusDot(color: e.color)

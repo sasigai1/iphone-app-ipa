@@ -22,19 +22,77 @@ enum JSON: Decodable, Hashable {
 
     static func parse(_ data: Data) -> JSON {
         if data.isEmpty { return .null }
-        if let j = try? JSONDecoder().decode(JSON.self, from: data) { return j }
+        if let o = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) { return JSON.from(o) }
         if let s = String(data: data, encoding: .utf8) { return .string(s) }
         return .null
     }
 
+    static func from(_ any: Any?) -> JSON {
+        guard let any = any else { return .null }
+        switch any {
+        case let j as JSON: return j
+        case is NSNull: return .null
+        case let n as NSNumber:
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { return .bool(n.boolValue) }
+            return .number(n.doubleValue)
+        case let b as Bool: return .bool(b)
+        case let i as Int: return .number(Double(i))
+        case let d as Double: return .number(d)
+        case let s as String: return .string(s)
+        case let s as Substring: return .string(String(s))
+        case let a as [Any]: return .array(a.map { JSON.from($0) })
+        case let a as [JSON]: return .array(a)
+        case let o as [String: Any]: return .object(o.mapValues { JSON.from($0) })
+        case let o as [String: JSON]: return .object(o)
+        case let d as Date: return .string(Tm.iso(d))
+        default: return .string("\(any)")
+        }
+    }
+
+    func data(pretty: Bool = false) -> Data {
+        let a = any
+        if JSONSerialization.isValidJSONObject(a), let d = try? JSONSerialization.data(withJSONObject: a, options: pretty ? [.prettyPrinted, .sortedKeys] : []) { return d }
+        if let d = try? JSONSerialization.data(withJSONObject: a, options: [.fragmentsAllowed]) { return d }
+        return Data("null".utf8)
+    }
+
     subscript(key: String) -> JSON {
-        if case .object(let o) = self { return o[key] ?? .null }
-        return .null
+        get {
+            if case .object(let o) = self { return o[key] ?? .null }
+            return .null
+        }
+        set {
+            var o: [String: JSON]
+            if case .object(let cur) = self { o = cur } else { o = [:] }
+            o[key] = newValue
+            self = .object(o)
+        }
     }
 
     subscript(index: Int) -> JSON {
-        if case .array(let a) = self, index >= 0, index < a.count { return a[index] }
-        return .null
+        get {
+            if case .array(let a) = self, index >= 0, index < a.count { return a[index] }
+            return .null
+        }
+        set {
+            if case .array(var a) = self, index >= 0, index < a.count { a[index] = newValue; self = .array(a) }
+        }
+    }
+
+    mutating func append(_ v: JSON) {
+        if case .array(var a) = self { a.append(v); self = .array(a) } else { self = .array([v]) }
+    }
+
+    mutating func remove(_ key: String) {
+        if case .object(var o) = self { o.removeValue(forKey: key); self = .object(o) }
+    }
+
+    var count: Int {
+        switch self {
+        case .array(let a): return a.count
+        case .object(let o): return o.count
+        default: return 0
+        }
     }
 
     var isNull: Bool { if case .null = self { return true }; return false }
@@ -131,7 +189,9 @@ enum JSON: Decodable, Hashable {
         switch self {
         case .null: return NSNull()
         case .bool(let b): return b
-        case .number(let d): return d
+        case .number(let d):
+            if d == d.rounded() && abs(d) < 9e15 { return Int64(d) }
+            return d
         case .string(let s): return s
         case .array(let a): return a.map { $0.any }
         case .object(let o): return o.mapValues { $0.any }
@@ -260,4 +320,48 @@ enum Fmt {
         out = out.replacingOccurrences(of: "&quot;", with: "\"")
         return out
     }
+}
+
+
+extension JSON: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral,
+                ExpressibleByBooleanLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral, ExpressibleByNilLiteral {
+    init(stringLiteral value: String) { self = .string(value) }
+    init(integerLiteral value: Int) { self = .number(Double(value)) }
+    init(floatLiteral value: Double) { self = .number(value) }
+    init(booleanLiteral value: Bool) { self = .bool(value) }
+    init(arrayLiteral elements: JSON...) { self = .array(elements) }
+    init(dictionaryLiteral elements: (String, JSON)...) {
+        var o: [String: JSON] = [:]
+        for (k, v) in elements { o[k] = v }
+        self = .object(o)
+    }
+    init(nilLiteral: ()) { self = .null }
+}
+
+extension JSON {
+    init(_ s: String) { self = .string(s) }
+    init(_ s: String?) { if let s = s { self = .string(s) } else { self = .null } }
+    init(_ d: Double) { self = d.isFinite ? .number(d) : .null }
+    init(_ i: Int) { self = .number(Double(i)) }
+    init(_ b: Bool) { self = .bool(b) }
+    init(_ a: [JSON]) { self = .array(a) }
+    init(_ a: [String]) { self = .array(a.map { .string($0) }) }
+    init(_ o: [String: JSON]) { self = .object(o) }
+    init(_ o: [String: Int]) { self = .object(o.mapValues { .number(Double($0)) }) }
+    init(_ o: [String: Double]) { self = .object(o.mapValues { .number($0) }) }
+    /// JS 风格的真值判断
+    var truthy: Bool {
+        switch self {
+        case .null: return false
+        case .bool(let b): return b
+        case .number(let d): return d != 0 && !d.isNaN
+        case .string(let s): return !s.isEmpty
+        default: return true
+        }
+    }
+    /// 字符串化（JS String(x)）
+    var s: String { string ?? "" }
+    func or(_ other: JSON) -> JSON { truthy ? self : other }
+    /// JS parseInt 风格（支持“万”）
+    var i: Int { let d = double ?? 0; return d.isFinite ? Int(d) : 0 }
 }

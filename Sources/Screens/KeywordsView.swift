@@ -239,7 +239,7 @@ struct AddKeywordSheet: View {
                             Slider(value: $interval, in: 5...1440, step: 5)
                         }
                     }
-                } footer: { Text("服务器会根据声量波动、P0 预警自动加速或退避。") }
+                } footer: { Text("本机引擎会根据声量波动、P0 预警自动加速或退避。") }
             }
             .scrollContentBackground(.hidden)
             .background(RadarBackground())

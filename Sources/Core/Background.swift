@@ -48,7 +48,7 @@ enum Notifier {
 
     static func notifyLiveAlert(_ data: JSON) {
         guard NotifPrefs.enabled else { return }
-        // App 在前台时由横幅展示；进入后台的 SSE 不会继续，此处只在非活跃时推送
+        // App 在前台时由横幅展示；非活跃时推送系统通知
         if UIApplication.shared.applicationState == .active { return }
         post(id: "live-\(data["slug"].str())-\(Date().timeIntervalSince1970)",
              title: "🚨 \(data["name"].str("舆情")) · \(data["level"].str("P0")) 预警",
@@ -57,7 +57,7 @@ enum Notifier {
     }
 
     static func test() {
-        post(id: "test-\(Date().timeIntervalSince1970)", title: "舆情哨兵", body: "通知已开启，发现 P0 / 新预警时会提醒你。", critical: false)
+        post(id: "test-\(Date().timeIntervalSince1970)", title: "舆情哨兵", body: "通知已开启，本机引擎发现 P0 / 新预警时会提醒你。", critical: false)
     }
 }
 
@@ -67,7 +67,6 @@ enum AlertChecker {
     /// 拉取待处理预警并对新增项发本地通知，返回新增条数
     @discardableResult
     static func check(notify: Bool = true) async -> Int {
-        guard Keychain.get("token") != nil else { return 0 }
         guard let list = try? await API.shared.get("/api/alerts/pending") else { return 0 }
         let alerts = list.array
         var seen = NotifPrefs.seenKeys
@@ -100,31 +99,46 @@ enum AlertChecker {
         return newOnes.count
     }
 
+    static let processingID = "com.sasigai1.yuqing.collect"
+
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskID, using: nil) { task in
             guard let t = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
-            handle(t)
+            handle(t, budget: 25)
+        }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: processingID, using: nil) { task in
+            handle(task, budget: 240)
         }
     }
 
     static func schedule() {
         guard NotifPrefs.backgroundCheck else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: processingID)
             return
         }
         let req = BGAppRefreshTaskRequest(identifier: taskID)
         req.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(req)
+        let p = BGProcessingTaskRequest(identifier: processingID)
+        p.requiresNetworkConnectivity = true
+        p.requiresExternalPower = false
+        p.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        try? BGTaskScheduler.shared.submit(p)
     }
 
-    static func handle(_ task: BGAppRefreshTask) {
+    /// 后台：执行到期关键词的原生采集（WebView 类平台在后台跳过），再检查新预警并推送本地通知
+    static func handle(_ task: BGTask, budget: Double) {
         schedule()
-        let work = Task {
+        let work = Task.detached {
+            let n = budget < 60 ? 1 : 4
+            _ = await Engine.tick(maxJobs: n)
             await check()
             task.setTaskCompleted(success: true)
         }
         task.expirationHandler = {
             work.cancel()
+            Task { await check() }
             task.setTaskCompleted(success: false)
         }
     }

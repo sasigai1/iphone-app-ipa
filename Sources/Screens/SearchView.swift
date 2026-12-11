@@ -42,7 +42,7 @@ final class CustomSearchModel: ObservableObject {
             do {
                 let r = try await API.shared.post("/api/custom-search", body)
                 let slug = r["slug"].str()
-                guard !slug.isEmpty else { throw APIError(status: 0, message: "服务器未返回任务ID") }
+                guard !slug.isEmpty else { throw APIError(status: 0, message: "未返回任务ID") }
                 var since = 0
                 while !Task.isCancelled {
                     try await Task.sleep(nanoseconds: 2_000_000_000)

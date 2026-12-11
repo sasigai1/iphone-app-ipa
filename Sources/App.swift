@@ -17,13 +17,13 @@ struct YuqingApp: App {
         .onChange(of: phase) { p in
             switch p {
             case .background:
+                Engine.stopForegroundScheduler()
                 AlertChecker.schedule()
             case .active:
-                if app.loggedIn {
-                    Task {
-                        await AlertChecker.check(notify: false)
-                        await app.refreshAlertCount()
-                    }
+                Engine.startForegroundScheduler()
+                Task {
+                    await AlertChecker.check(notify: false)
+                    await app.refreshAlertCount()
                 }
             default: break
             }
@@ -36,23 +36,15 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            if app.loggedIn {
-                MainTabView()
-                    .transition(.opacity)
-            } else {
-                LoginView()
-                    .transition(.opacity)
-            }
+            MainTabView()
             LiveBanner()
             ToastOverlay()
         }
-        .animation(.easeInOut(duration: 0.35), value: app.loggedIn)
         .task {
-            if app.loggedIn {
-                app.startLive()
-                await app.verify()
-                await app.refreshAlertCount()
-            }
+            app.startLive()
+            Notifier.requestPermissionIfNeeded()
+            Engine.startForegroundScheduler()
+            await app.refreshAlertCount()
         }
     }
 }
